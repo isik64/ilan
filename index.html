@@ -240,7 +240,10 @@ button{cursor:pointer;touch-action:manipulation}
 .kbar .git{background:var(--tur);color:#fff}
 .kbar .temiz{background:none;color:#b9bec4;padding:0 10px}
 .eyl .ks.on{color:var(--tur);border-color:var(--tur)}
+.kbar.sor{bottom:calc(118px + env(safe-area-inset-bottom));z-index:36}
+.kbar.sor .temiz{color:#fff;font-weight:600}
 </style>
+<div class="kbar sor" id="sorBar" hidden><div><span>Açtığın ilan hâlâ yayında mı?</span><button type="button" class="git" id="sorKalkti">Kalkmış</button><button type="button" class="temiz" id="sorYayinda">Yayında</button></div></div>
 <div class="kbar" id="kbar" hidden><div><span id="kbarYazi"></span><button type="button" class="git" id="kbarAc">Karşılaştır</button><button type="button" class="temiz" id="kbarTemiz" aria-label="Seçimi temizle">✕</button></div></div>
 <div class="perde" id="perde2" hidden><div class="yaprak sayfa2" role="dialog" aria-modal="true"><div class="tutamak" aria-hidden="true"></div><div id="sayfa2"></div></div></div>
 <div class="bildirim" id="bildirim" aria-live="polite"></div>
@@ -688,14 +691,14 @@ function detay(x) {
     <p class="ilb">${esc(x.b)}</p>
     <dl class="dl">${boya}${x.tr ? satir("Tramer", tl(Number(x.tr)), "s") : ""}${satir("İlk görülme", tarih(x.ilk))}${x.dus > 0 ? satir("Fiyat geçmişi", `↓ %${x.dus} düştü`, "h") : ""}${satir("Son görülme", tarih(x.son))}</dl>
     <div class="hesap">${hesap}</div>
-    ${em.length ? `<div class="emsal"><h4>En yakın emsaller</h4>${em.map(o => `<a href="${link(o.u)}" target="_blank" rel="noopener"><span>${o.y} · ${o.k.toLocaleString("tr-TR")} km · ${esc(o.p || "")} · ${esc(o.il)}</span><b>${tl(o.f)}</b></a>`).join("")}</div>` : ""}
+    ${em.length ? `<div class="emsal"><h4>En yakın emsaller</h4>${em.map(o => `<a href="${link(o.u)}" target="_blank" rel="noopener" data-ilan="${esc(o.id)}"><span>${o.y} · ${o.k.toLocaleString("tr-TR")} km · ${esc(o.p || "")} · ${esc(o.il)}</span><b>${tl(o.f)}</b></a>`).join("")}</div>` : ""}
     ${x.sup ? '<div class="uy">Gerçek olamayacak kadar ucuz. Kapora gönderme, aracı görmeden ödeme yapma.</div>' : ""}
     <div class="eyl">
-      <a class="btn" href="${link(x.u)}" target="_blank" rel="noopener">${IK.dis}İlanı aç</a>
+      <a class="btn" href="${link(x.u)}" target="_blank" rel="noopener" data-ilan="${esc(x.id)}">${IK.dis}İlanı aç</a>
       <a class="btn wa" href="${waLink(x)}" target="_blank" rel="noopener">${IK.wa}WhatsApp</a>
       <button type="button" class="btn ib yd${on ? " on" : ""}" data-act="yd" aria-pressed="${on}" aria-label="Takibe al">${IK.yd}</button>
       <button type="button" class="btn ib ks${kars.has(x.id) ? " on" : ""}" data-act="ks" aria-pressed="${kars.has(x.id)}" aria-label="Karşılaştırmaya ekle">${IK.ks}</button>
-      <button type="button" class="btn ib" data-act="gz" aria-label="Listeden gizle">${IK.gz}</button>
+      <button type="button" class="btn ib" data-act="gz" aria-label="Listeden çıkar (kalkmış ya da ilgilenmiyorum)">${IK.gz}</button>
     </div>
   </div>`;
 }
@@ -916,6 +919,29 @@ $("sayfa2").addEventListener("click", e => {
   if (g) { gizli.delete(g.dataset.geri); kaydetSet("gizli", gizli); gizliSayfasi(); ciz(false); return; }
   if (e.target.closest("#gizliHepsi")) { gizli.clear(); kaydetSet("gizli", gizli); sayfaKapat(); ciz(); bildir("Hepsi geri geldi"); return; }
 });
+// İlan açılıp panele dönülünce "hâlâ yayında mı?" diye sor; kalkmışsa listeden çıkar.
+let sonAcilan = null, acilisZamani = 0;
+document.addEventListener("click", e => {
+  const a = e.target.closest("a[data-ilan]"); if (!a) return;
+  sonAcilan = a.dataset.ilan; acilisZamani = Date.now();
+});
+function sorKontrol() {
+  if (document.visibilityState !== "visible" || !sonAcilan || Date.now() - acilisZamani < 1500) return;
+  if (gizli.has(sonAcilan)) { sonAcilan = null; return; }
+  $("sorBar").hidden = false;
+}
+document.addEventListener("visibilitychange", sorKontrol);
+window.addEventListener("focus", sorKontrol);
+$("sorYayinda").addEventListener("click", () => { $("sorBar").hidden = true; sonAcilan = null; });
+$("sorKalkti").addEventListener("click", () => {
+  const id = sonAcilan; $("sorBar").hidden = true; sonAcilan = null; if (!id) return;
+  gizli.add(id); fav.delete(id); kars.delete(id);
+  kaydetSet("gizli", gizli); kaydetSet("takip", fav); kaydetSet("kars", kars);
+  const k = $("liste").querySelector(`.k[data-id="${CSS.escape(id)}"]`);
+  if (k) { k.style.transition = "opacity .16s, transform .16s"; k.style.opacity = "0"; k.style.transform = "translateX(24px)"; setTimeout(() => k.remove(), 170); }
+  rozetler(); karsBar(); bildir("Kalkan ilan listeden çıkarıldı");
+});
+
 function karsBar() {
   const n = [...kars].filter(id => D.some(o => o.id === id)).length;
   $("kbar").hidden = n === 0; $("kbarYazi").textContent = `${n} araç seçili`;
