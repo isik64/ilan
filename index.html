@@ -309,7 +309,7 @@ const OLUMLU = [
 const NOTR = [/[cç][iı]km(az|ad[iı]|am[iı][sş]\w*|ayan|ayacak\w*)/g, /eksper\w*/g];
 const OLUMSUZ = [
   new RegExp("(?<![" + H + "])pert"), /a[gğ][iı]r hasar/, /hasarl[iı]/, /hasar kay[iı]tl[iı]/, /kazal[iı]/, /de[gğ]i[sş]enli/,
-  new RegExp("de[gğ]i[sş]en(?![" + H + "])"), new RegExp("[cç][iı]kma(?![" + H + "])"), /[cç][iı]kma (par[cç]a|motor|kap[iı]|kaput|[sş]anz[iı]man)/, /ar[iı]zal[iı]/, /hurda/, /yedek par[cç]a/, /motor (sorun|ar[iı]za|yap)/,
+  new RegExp("de[gğ]i[sş]en(?![" + H + "])"), new RegExp("[cç][iı]kma(?![" + H + "])"), /[cç][iı]kma (par[cç]a|motor|kap[iı]|kaput|[sş]anz[iı]man)/, /ar[iı]zal[iı]/, /hurda/, /yedek par[cç]a/, /motor(da|dan)? (sorun(?!suz)|ar[iı]za(?!s[iı]z)|yap[iı]l(d|m[iı][sş])|ses(?!siz))/,
   /[sş]ase/, /airbag a[cç]/, /sel ?(hasar|ara[cç])/, /yanm[iı][sş]/,
 ];
 const HAFIF = [/boyal[iı]/, /lokal boya/];
@@ -326,6 +326,77 @@ function metinDurumu(metin) {
   if (hafif.length) return { durum: "hafif", not: [...new Set(hafif)].join(", ") };
   if (olumlu) return { durum: "hatasiz", not: "" };
   return { durum: "bilinmiyor", not: "" };
+}
+
+// --- Açıklamadan boya-değişen çıkarımı -----------------------------------------
+// Cümle cümle okur: her cümlede geçen parçaları ve "boyalı / değişen / lokal" ifadelerini eşleştirir.
+// "yok, yoktur, boyasız, orijinal" gibi olumsuzluk içeren cümleleri sayar ama parça işaretlemez.
+const PARCALAR = [
+  [/(sol|sag)? ?(on|arka)? ?[cç]amurluk/, (m) => [yon(m[1]), yon(m[2]), "Çamurluk"]],
+  [/(sol|sag)? ?(on|arka)? ?kap[iı](?!g|s)/, (m) => [yon(m[1]), yon(m[2]), "Kapı"]],
+  [/(on|arka)? ?tampon/, (m) => [yon(m[1]), "Tampon"]],
+  [/(motor )?kaput/, () => ["Motor Kaputu"]],
+  [/tavan/, () => ["Tavan"]],
+  [/bagaj/, () => ["Bagaj Kapağı"]],
+  [/(sol|sag)? ?mar[sş]piyel/, (m) => [yon(m[1]), "Marşpiyel"]],
+  [/(sol|sag)? ?(on|orta|arka)? ?direk/, (m) => [yon(m[1]), yon(m[2]), "Direk"]],
+];
+function yon(x) { return ({ sol: "Sol", sag: "Sağ", on: "Ön", arka: "Arka", orta: "Orta" })[x] || ""; }
+const SAYI = { bir: 1, iki: 2, uc: 3, dort: 4, bes: 5, alti: 6, yedi: 7, sekiz: 8, dokuz: 9, on: 10 };
+
+function metinAnaliz(metin) {
+  const sonuc = { degisen: [], boyali: [], lokal: [], komple: false, boyaSayi: 0, degisenSayi: 0, notlar: [] };
+  const ham = sade(metin);
+  if (!ham.trim()) return sonuc;
+  const cumleler = ham.split(/[.;:!?\n\r]+|,(?! ?(?:ve|ile) )/).map(c => c.trim()).filter(Boolean);
+  const ekle = (liste, ad) => { if (!liste.includes(ad)) liste.push(ad); };
+  for (const c of cumleler) {
+    // Olumsuzluk yalnızca boya/değişen ifadesine bağlıysa sayılır ("hasar kaydı yok" boyayı olumsuzlamaz)
+    const olumsuz = /(boya\w*|degis\w*|lokal\w*)( parca\w*)?\s*(yok|yoktur|yoktu|bulunmamakta\w*|bulunmuyor|mevcut degil\w*|degil\w*)|boyasiz|degisensiz|hatasiz|orjinal|orijinal/.test(c)
+      && !/(disinda|haric|harici|sadece|yalnizca)/.test(c);
+    // "kaput hariç boyasız" -> kaput boyalı; "tavan dışında değişensiz" -> tavan değişen
+    const haric = c.match(/^(.*?)\s(haric|harici|disinda)\s.*?(boyasiz|degisensiz|hatasiz)/);
+    if (haric) {
+      for (const [re, ad] of PARCALAR) for (const m of haric[1].matchAll(new RegExp(re.source, "g"))) {
+        const p = ad(m).filter(Boolean).join(" ");
+        ekle(haric[3] === "degisensiz" ? sonuc.degisen : sonuc.boyali, p);
+      }
+      continue;
+    }
+    const degisen = /degis(en|ti|tirildi|mis|ik)|yenilendi/.test(c) && !/degisensiz/.test(c);
+    const lokal = /lokal/.test(c);
+    const boya = /boya(li|ndi|nmis|si|li\b|\b| var| mevcut)/.test(c) && !/boyasiz/.test(c);
+    const komple = /(komple|tamami|tamamen|full|butun|tum (arac|kasa))\s?(arac\s)?(boya|boyali|boyanmis|boyandi)|boya(li|nmis)? (komple|tamami|tamamen|full)/.test(c);
+    if (komple && !/(boya\w*)\s*(yok|yoktur|bulunmamakta)/.test(c)) { sonuc.komple = true; sonuc.notlar.push("komple boyalı"); continue; }
+    // "3 parça boya", "iki adet değişen"
+    for (const m of c.matchAll(/(?<![a-z0-9])(\d+|bir|iki|uc|dort|bes|alti|yedi|sekiz|dokuz|on) ?(parca|adet|yerde|yer)? ?(lokal )?(boya|boyali|degisen|degisik)/g)) {
+      const n = /^\d+$/.test(m[1]) ? parseInt(m[1], 10) : SAYI[m[1]];
+      if (!n || n > 13 || olumsuz) continue;
+      if (/degis/.test(m[4])) sonuc.degisenSayi = Math.max(sonuc.degisenSayi, n);
+      else if (m[3]) sonuc.lokalSayi = Math.max(sonuc.lokalSayi || 0, n);
+      else sonuc.boyaSayi = Math.max(sonuc.boyaSayi, n);
+    }
+    if (olumsuz || !(degisen || boya || lokal)) continue;
+    // cümledeki parçaları bul
+    const bulunan = [];
+    let kalan = c;
+    for (const [re, ad] of PARCALAR) {
+      const g = new RegExp(re.source, "g");
+      for (const m of kalan.matchAll(g)) bulunan.push(ad(m).filter(Boolean).join(" "));
+      kalan = kalan.replace(g, " ");
+    }
+    for (const p of bulunan) {
+      if (degisen && (!boya || c.indexOf("degis") < c.indexOf("boya") || bulunan.length === 1)) ekle(sonuc.degisen, p);
+      else if (lokal) ekle(sonuc.lokal, p);
+      else ekle(sonuc.boyali, p);
+    }
+  }
+  // Sayıyla söylenip parça adı verilmeyenleri "belirtilmemiş parça" olarak tamamla
+  while (sonuc.boyali.length < sonuc.boyaSayi) sonuc.boyali.push(`Belirtilmemiş parça ${sonuc.boyali.length + 1}`);
+  while (sonuc.lokal.length < (sonuc.lokalSayi || 0)) sonuc.lokal.push(`Belirtilmemiş parça ${sonuc.lokal.length + 1}`);
+  while (sonuc.degisen.length < sonuc.degisenSayi) sonuc.degisen.push(`Belirtilmemiş parça ${sonuc.degisen.length + 1}`);
+  if (sonuc.komple) sonuc.boyali.unshift("Komple boya");
+  return sonuc;
 }
 
 function tramerTutari(metin) {
@@ -405,11 +476,12 @@ function parcaMetni(o) {
 // Değişen kaput ve tavan en ağır; diğer değişen parçalar orta; boya daha hafif.
 const HASAR_ORAN = {
   degisen: { tavan: 0.12, kaput: 0.08, sase: 0.15, direk: 0.10, diger: 0.04 },
-  boyali: { tavan: 0.05, kaput: 0.03, direk: 0.04, diger: 0.015 },
+  boyali: { komple: 0.15, tavan: 0.05, kaput: 0.03, direk: 0.04, diger: 0.015 },
   lokal: { diger: 0.005 },
 };
 function _oran(tablo, ad) {
   const s = sade(ad);
+  if (s.includes("komple")) return tablo.komple ?? 0.15;
   if (s.includes("tavan")) return tablo.tavan ?? tablo.diger;
   if (s.includes("kaput")) return tablo.kaput ?? tablo.diger;
   if (s.includes("sase")) return tablo.sase ?? tablo.diger;
@@ -428,6 +500,8 @@ function hasarIndirimi(p, agir) {
 function nihaiDurum(r) {
   const b = metinDurumu(r.baslik);
   if (b.durum === "sorunlu") return { h: "sorunlu", w: b.not, kaynak: "başlık" };
+  const ba = metinAnaliz(r.baslik);
+  if (ba.komple || ba.degisen.length) return { h: "sorunlu", w: ba.komple ? "komple boyalı (başlık)" : `${ba.degisen.length} değişen (başlık)`, kaynak: "başlık" };
   if (r.detay_durum && r.detay_durum !== "bilinmiyor") {
     return { h: r.detay_durum, w: r.detay_not || "", kaynak: r.sema_var ? "şema" : "açıklama" };
   }
@@ -446,6 +520,10 @@ function hazirla(kayitlar, simdi = new Date()) {
     const d = nihaiDurum(r);
     const ilkF = sayi(r.ilk_fiyat);
     const prc = parcalar(r);
+    // Başlıkta geçen boya/değişen bilgisini de ekle ("KAPUT BOYALI", "KOMPLE BOYA")
+    const ba = metinAnaliz(r.baslik);
+    const bir = (x, y) => [...new Set([...x, ...y])];
+    prc.d = bir(prc.d, ba.degisen); prc.b = bir(prc.b, ba.boyali); prc.l = bir(prc.l, ba.lokal);
     const agir = sade(r.agir_hasar || "").startsWith("evet") || /a[gğ][iı]r hasar kay[iı]tl[iı]/.test(String(r.detay_not || "").toLocaleLowerCase("tr-TR"));
     out.push({
       id: r.id, u: r.url, b: r.baslik || "", a: _arac(r), p: r.paket || "",
@@ -454,7 +532,7 @@ function hazirla(kayitlar, simdi = new Date()) {
       ilk: r.ilk_gorulme || "", son: r.son_gorulme || "",
       gun: Math.max(0, (simdi - son) / 864e5),
       dus: ilkF && ilkF > f ? Math.round((1 - f / ilkF) * 1000) / 10 : 0,
-      prc, hi: hasarIndirimi(prc, agir), sema: !!(r.sema_var || prc.d.length || prc.b.length || prc.l.length),
+      prc, hi: hasarIndirimi(prc, agir), sema: !!(r.sema_var || prc.d.length || prc.b.length || prc.l.length), semaBos: !!r.sema_bos,
     });
   }
   return out;
@@ -899,7 +977,7 @@ function gizliSayfasi() {
 function nasilSayfasi() {
   sayfa(baslik("Değer nasıl hesaplanıyor?") + `<ol>
     <li><b>Emsal:</b> Aynı marka-serideki diğer ilanlardan, yaş ve km'ye göre fiyat eğrisi çıkarılır. Paket farkı (ör. Urban ile Lounge) ve il farkı da hesaba katılır; ilanı az olan paket ve illerin etkisi abartılmaz.</li>
-    <li><b>Hasar düşümü:</b> İlana bilgisayarda girildiyse boya-değişen şeması okunur. Değişen tavan %12, değişen kaput %8, diğer değişen parça %4; boyalı tavan %5, boyalı kaput %3, diğer boyalı parça %1,5; ağır hasar kaydı %30 düşülür (en fazla %40).</li>
+    <li><b>Hasar düşümü:</b> İlana bilgisayarda girildiyse boya-değişen şeması ve ilan açıklaması birlikte okunur; satıcı şemayı boş bırakıp açıklamaya "komple boyalıdır", "kaput ve tavan boyalı", "3 parça boya" gibi yazdıysa açıklama esas alınır ve kartta "şemada işaretlenmemiş" notu çıkar. Komple boya %15 düşülür ve ilan sorunlu sayılır. Değişen tavan %12, değişen kaput %8, diğer değişen parça %4; boyalı tavan %5, boyalı kaput %3, diğer boyalı parça %1,5; ağır hasar kaydı %30 düşülür (en fazla %40).</li>
     <li><b>Fark:</b> İlan fiyatı bu tahmini değerle karşılaştırılır. "%15 altında", benzerlerine göre %15 ucuz demektir.</li>
     <li><b>Şüpheli:</b> %35'ten fazla ucuz ve sorun beyanı olmayan ilanlar çoğu zaman sahte ilan ya da hatalı fiyattır; varsayılan olarak gizlenir.</li>
   </ol><p>Kartın altındaki "emsal" sayısı tahminin kaç benzer ilana dayandığını gösterir; 4'ün altındaysa tahmine fazla güvenme. Ekspertiz ve tramer sorgusunu her zaman ayrıca yap.</p>`);
