@@ -82,6 +82,7 @@ button{cursor:pointer;touch-action:manipulation}
       <button class="btn" type="button" id="fAc" aria-haspopup="dialog">Filtre <span class="rz" id="fSay"></span></button>
     </div>
     <div class="flt">
+      <select id="sira" aria-label="Sıralama"><option value="">↕ Önerilen</option><option value="firsat">↕ En fırsat</option><option value="fa">↕ Fiyat artan</option><option value="fz">↕ Fiyat azalan</option><option value="km">↕ En az km</option><option value="yil">↕ En yeni model</option><option value="yeni">↕ En yeni ilan</option><option value="dus">↕ Fiyatı düşenler</option></select>
       <select id="il" aria-label="İl"><option value="">Tüm iller</option></select>
       <select id="arac" aria-label="Araç"><option value="">Tüm araçlar</option></select>
       <select id="durum" aria-label="Durum"><option value="">Her durum</option><option value="temiz">Değişensiz</option><option value="hatasiz">Hatasız</option></select>
@@ -812,7 +813,7 @@ function detay(x) {
 function filtreSay() {
   const n = ["ymin", "ymax", "kmin", "kmax", "fmax", "dmin"].filter(id => $(id).value).length + (gor !== 7) + $("sup").checked + $("bilinen").checked;
   $("fSay").textContent = n || ""; $("fSay").classList.toggle("var", n > 0);
-  ["il", "arac", "durum"].forEach(id => $(id).classList.toggle("dolu", !!$(id).value));
+  ["sira", "il", "arac", "durum"].forEach(id => $(id).classList.toggle("dolu", !!$(id).value));
 }
 
 function ciz(sifirla = true) {
@@ -838,9 +839,13 @@ function ciz(sifirla = true) {
     if (x.sup && !sup) { supSay++; return false; }
     return true;
   });
-  if (sekme === "ucuz") sonuc.sort((a, b) => a.f - b.f); else sonuc.sort((a, b) => b.d - a.d);
+  const sira = $("sira").value;
+  const SIRA = {firsat: (a, b) => b.d - a.d, fa: (a, b) => a.f - b.f, fz: (a, b) => b.f - a.f, km: (a, b) => a.k - b.k, yil: (a, b) => b.y - a.y || a.k - b.k,
+    yeni: (a, b) => (b.ilk || "").localeCompare(a.ilk || ""), dus: (a, b) => (b.dus || 0) - (a.dus || 0) || b.d - a.d};
+  sonuc.sort(SIRA[sira] || (sekme === "ucuz" ? SIRA.fa : SIRA.firsat));
+  try { localStorage.setItem("fp_sira", sira); } catch (e) {}
   if (sifirla) { gosterilen = ADIM; acikId = null; }
-  const ad = {firsat: "değerinin altından sıralı", bugun: "bugün gelenler", ucuz: "en ucuzdan sıralı", takip: "takip ettiklerin"}[sekme];
+  const ad = sira ? $("sira").selectedOptions[0].text.replace("↕ ", "").toLocaleLowerCase("tr") + " sıralı" : {firsat: "değerinin altından sıralı", bugun: "bugün gelenler", ucuz: "en ucuzdan sıralı", takip: "takip ettiklerin"}[sekme];
   $("sayacYazi").textContent = `${sonuc.length.toLocaleString("tr-TR")} ilan · ${ad}` + (supSay ? ` · ${supSay} şüpheli gizli` : "") + (kuralSay ? ` · ${kuralSay} kuralla elendi` : "");
   $("secBtn").hidden = sekme === "takip" || !sonuc.length;
   const bos = sekme === "takip" ? '<div class="bos"><b>Takip listen boş</b>Bir kartı açıp yıldıza dokun.</div>' : '<div class="bos"><b>Uygun ilan yok</b>Filtreleri gevşetmeyi dene.</div>';
@@ -911,7 +916,8 @@ $("altNav").addEventListener("click", e => {
   document.querySelectorAll("#altNav button").forEach(x => { x.classList.toggle("on", x === b); x.setAttribute("aria-current", x === b ? "page" : "false"); });
   ciz(); window.scrollTo({top: 0, behavior: "smooth"});
 });
-["il", "arac", "durum"].forEach(id => $(id).addEventListener("change", () => ciz()));
+try { $("sira").value = localStorage.getItem("fp_sira") || ""; } catch (e) {}
+["sira", "il", "arac", "durum"].forEach(id => $(id).addEventListener("change", () => ciz()));
 let zq; $("q").addEventListener("input", () => { clearTimeout(zq); zq = setTimeout(ciz, 180); });
 
 function yaprak(ac) { $("perde").hidden = !ac; document.body.style.overflow = ac ? "hidden" : ""; }
