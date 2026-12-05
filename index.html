@@ -295,15 +295,21 @@ function sayi(m) {
 }
 
 // --- Hatasız / sorunlu: ilan metninden ---------------------------------------
+const H = "a-zçğıöşüâîû"; // kelime devam ediyor mu kontrolü
 const OLUMLU = [
   /hatas[iı]z/g, /boyas[iı]z/g, /de[gğ]i[sş]ensiz/g, /hasars[iı]z/g, /tramersiz/g, /kazas[iı]z/g,
   /hasar kayd[iı] ?yok\w*/g, /boya ?yok\w*/g, /de[gğ]i[sş]en ?yok\w*/g, /tramer ?yok\w*/g, /orj[iı]nal/g,
   /(pert|a[gğ][iı]r hasar|hasar)( kayd[iı]| kay[iı]tl[iı]| kayd[iı] olan)? ?(yok|yoktur|de[gğ]il\w*)/g,
   /(boya|de[gğ]i[sş]en|hasar)[ıi]? ?(bulunmamakta|bulunmaz)\w*/g,
+  // "değişen parça yoktur", "boya değişen yok", "hasar kaydı bulunmamaktadır", "tramer kaydı yoktur"
+  /(boya|boyal[iı]|de[gğ]i[sş]en|hasar|tramer|kaza)( ve| \/|,)?( ?(boya|boyal[iı]|de[gğ]i[sş]en))?( par[cç]a(lar)?[iı]?| kayd[iı]| kayd[iı] olarak)? ?(yok|yoktur|yoktu|bulunmamaktad[iı]r|bulunmuyor|bulunmamakta|mevcut de[gğ]il\w*|olmayan|bulunmayan)/g,
+  /(ağır|agir) hasar kay[iı]tl[iı] de[gğ]il\w*/g,
 ];
+// Etkisiz kalıplar: metinden silinir ama "hatasız" sayılmaz ("masraf çıkmaz", "sorun çıkmadı", "ekspertiz")
+const NOTR = [/[cç][iı]km(az|ad[iı]|am[iı][sş]\w*|ayan|ayacak\w*)/g, /eksper\w*/g];
 const OLUMSUZ = [
-  /pert/, /a[gğ][iı]r hasar/, /hasarl[iı]/, /hasar kay[iı]tl[iı]/, /kazal[iı]/, /de[gğ]i[sş]enli/,
-  /de[gğ]i[sş]en/, /[cç][iı]kma/, /ar[iı]zal[iı]/, /hurda/, /yedek par[cç]a/, /motor (sorun|ar[iı]za|yap)/,
+  new RegExp("(?<![" + H + "])pert"), /a[gğ][iı]r hasar/, /hasarl[iı]/, /hasar kay[iı]tl[iı]/, /kazal[iı]/, /de[gğ]i[sş]enli/,
+  new RegExp("de[gğ]i[sş]en(?![" + H + "])"), new RegExp("[cç][iı]kma(?![" + H + "])"), /[cç][iı]kma (par[cç]a|motor|kap[iı]|kaput|[sş]anz[iı]man)/, /ar[iı]zal[iı]/, /hurda/, /yedek par[cç]a/, /motor (sorun|ar[iı]za|yap)/,
   /[sş]ase/, /airbag a[cç]/, /sel ?(hasar|ara[cç])/, /yanm[iı][sş]/,
 ];
 const HAFIF = [/boyal[iı]/, /lokal boya/];
@@ -313,7 +319,7 @@ function metinDurumu(metin) {
   const t = String(metin || "").toLocaleLowerCase("tr-TR");
   const olumlu = OLUMLU.some(p => { p.lastIndex = 0; return p.test(t); });
   let temiz = t;
-  for (const p of OLUMLU) { p.lastIndex = 0; temiz = temiz.replace(p, " "); }
+  for (const p of [...OLUMLU, ...NOTR]) { p.lastIndex = 0; temiz = temiz.replace(p, " "); }
   const sorun = OLUMSUZ.map(p => (temiz.match(p) || [])[0]).filter(Boolean);
   if (sorun.length) return { durum: "sorunlu", not: [...new Set(sorun)].join(", ") };
   const hafif = HAFIF.map(p => (temiz.match(p) || [])[0]).filter(Boolean);
