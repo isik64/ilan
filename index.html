@@ -306,10 +306,16 @@ const OLUMLU = [
   /(ağır|agir) hasar kay[iı]tl[iı] de[gğ]il\w*/g,
 ];
 // Etkisiz kalıplar: metinden silinir ama "hatasız" sayılmaz ("masraf çıkmaz", "sorun çıkmadı", "ekspertiz")
-const NOTR = [/[cç][iı]km(az|ad[iı]|am[iı][sş]\w*|ayan|ayacak\w*)/g, /eksper\w*/g];
+const NOTR = [/[cç][iı]km(az|ad[iı]|am[iı][sş]\w*|ayan|ayacak\w*)/g, /eksper\w*/g,
+  /[a-zçğıöşü]+(dan|den|tan|ten) [cç][iı]kma(?![a-zçğıöşü])/g,
+  // "çıkma değildir", "çıkma parça yoktur", "çıkma yok"
+  /[cç][iı]kma( par[cç]a(s[iı]|lar[iı]?)?)? ?(de[gğ]il\w*|yok\w*|bulunmamakta\w*|kullan[iı]lmam[iı][sş]\w*)/g];
 const OLUMSUZ = [
   new RegExp("(?<![" + H + "])pert"), /a[gğ][iı]r hasar/, /hasarl[iı]/, /hasar kay[iı]tl[iı]/, /kazal[iı]/, /de[gğ]i[sş]enli/,
-  new RegExp("de[gğ]i[sş]en(?![" + H + "])"), new RegExp("[cç][iı]kma(?![" + H + "])"), /[cç][iı]kma (par[cç]a|motor|kap[iı]|kaput|[sş]anz[iı]man)/, /ar[iı]zal[iı]/, /hurda/, /yedek par[cç]a/, /motor(da|dan)? (sorun(?!suz)|ar[iı]za(?!s[iı]z)|yap[iı]l(d|m[iı][sş])|ses(?!siz))/,
+  new RegExp("de[gğ]i[sş]en(?![" + H + "])"), // "çıkma" yalnızca bir parçayla birlikte sorundur: "çıkma motor", "sol kapı çıkma", "çıkma parça takıldı".
+  // "doktordan çıkma", "ilk sahibinden çıkma" aracın kimden alındığını anlatır, sorun değildir.
+  new RegExp("(kap[iı]|kaput|motor|[sş]anz[iı]man|par[cç]a|tampon|[cç]amurluk|far|stop|ayna|bagaj|tavan|aks|beyin|turbo|enjekt[oö]r|kasa)[" + H + "]*\\s+([" + H + "]+\\s+)?[cç][iı]kma(?![" + H + "])"),
+  /[cç][iı]kma\s+(par[cç]a|motor|kap[iı]|kaput|[sş]anz[iı]man|tampon|[cç]amurluk|far|aks|beyin|turbo|kasa)/, /ar[iı]zal[iı]/, /hurda/, /yedek par[cç]a/, /motor(da|dan)? (sorun(?!suz)|ar[iı]za(?!s[iı]z)|yap[iı]l(d|m[iı][sş])|ses(?!siz))/,
   /[sş]ase/, /airbag a[cç]/, /sel ?(hasar|ara[cç])/, /yanm[iı][sş]/,
 ];
 const HAFIF = [/boyal[iı]/, /lokal boya/];
