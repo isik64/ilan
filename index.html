@@ -554,7 +554,7 @@ function hazirla(kayitlar, simdi = new Date()) {
       ilk: r.ilk_gorulme || "", son: r.son_gorulme || "",
       gun: Math.max(0, (simdi - son) / 864e5),
       dus: ilkF && ilkF > f ? Math.round((1 - f / ilkF) * 1000) / 10 : 0,
-      prc, hi: hasarIndirimi(prc, agir), sema: !!(r.sema_var || prc.d.length || prc.b.length || prc.l.length), semaBos: !!r.sema_bos,
+      agir, prc, hi: hasarIndirimi(prc, agir), sema: !!(r.sema_var || prc.d.length || prc.b.length || prc.l.length), semaBos: !!r.sema_bos,
     });
   }
   return out;
@@ -975,10 +975,15 @@ function kuralaUyar(x) {
   if (kural.fiyatUst && x.f > kural.fiyatUst) return false;
   if (kural.fiyatAlt && x.f < kural.fiyatAlt) return false;
   if (kural.sorunlu && (x.h === "sorunlu" || (x.prc && x.prc.d.length))) return false;
+  if (kural.agir && (x.agir || /a[gğ][iı]r hasar/i.test(x.w || ""))) return false;
+  if (kural.parcalar && kural.parcalar.length && x.prc) {
+    const islemli = [...x.prc.d, ...x.prc.b, ...x.prc.l].map(sade);
+    if (islemli.some(p => kural.parcalar.some(k => p.includes(k) || (k !== "komple" && p.includes("komple"))))) return false;
+  }
   if (kural.markalar && kural.markalar.length && kural.markalar.some(m => sade(x.a).includes(m))) return false;
   return true;
 }
-function kuralSayisi() { return ["kmUst", "yilAlt", "fiyatUst", "fiyatAlt", "sorunlu"].filter(k => kural[k]).length + ((kural.markalar || []).length ? 1 : 0); }
+function kuralSayisi() { return ["kmUst", "yilAlt", "fiyatUst", "fiyatAlt", "sorunlu", "agir"].filter(k => kural[k]).length + ((kural.markalar || []).length ? 1 : 0) + ((kural.parcalar || []).length ? 1 : 0); }
 function kuralSayfasi() {
   const k = kural;
   sayfa(baslik("Gizleme kuralları") + `<p>Bu kurallara uyan ilanlar listelerde hiç görünmez; sonradan gelen yeni ilanlar da kendiliğinden elenir. Takip listen etkilenmez.</p>
@@ -987,7 +992,10 @@ function kuralSayfasi() {
     <label class="sat"><span>Bu yıldan eskileri gizle<small>ör. 2012</small></span><input class="in" id="kYil" type="number" inputmode="numeric" value="${k.yilAlt || ""}" placeholder="—"></label>
     <label class="sat"><span>Fiyatı bunun üstündekileri gizle<small>TL</small></span><input class="in" id="kFu" type="number" inputmode="numeric" value="${k.fiyatUst || ""}" placeholder="—"></label>
     <label class="sat"><span>Fiyatı bunun altındakileri gizle<small>TL</small></span><input class="in" id="kFa" type="number" inputmode="numeric" value="${k.fiyatAlt || ""}" placeholder="—"></label>
-    <label class="sat" style="grid-template-columns:minmax(0,1fr) auto"><span>Değişenli, hasarlı, çıkma parçalıları gizle</span><input id="kSor" type="checkbox" ${k.sorunlu ? "checked" : ""} style="width:22px;height:22px"></label>
+    <label class="sat" style="grid-template-columns:minmax(0,1fr) auto"><span>Ağır hasar kayıtlıları gizle</span><input id="kAgir" type="checkbox" ${k.agir ? "checked" : ""} style="width:22px;height:22px"></label>
+    <label class="sat" style="grid-template-columns:minmax(0,1fr) auto"><span>Değişenli, hasarlı, çıkma parçalıları gizle<small>herhangi bir parçası değişen olanlar</small></span><input id="kSor" type="checkbox" ${k.sorunlu ? "checked" : ""} style="width:22px;height:22px"></label>
+    <div><div style="font-size:13px;color:var(--ink);margin-bottom:6px">Bu parçaları işlemli olanları gizle<small style="display:block;color:var(--mute);font-size:11.5px">boyalı, lokal boyalı ya da değişen; komple boyalılar da elenir</small></div>
+      <div class="sec" id="kParca" style="grid-template-columns:repeat(4,1fr)">${[["kaput", "Kaput"], ["tavan", "Tavan"], ["bagaj", "Bagaj"], ["direk", "Direk"]].map(([v, ad]) => `<button type="button" data-p="${v}" class="${(k.parcalar || []).includes(v) ? "on" : ""}">${ad}</button>`).join("")}</div></div>
     <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--ink)">Bu marka/modelleri gizle<small style="color:var(--mute);font-size:11.5px">virgülle ayır, ör. tofaş, dacia, fiat linea</small><input class="in" id="kMarka" value="${esc((k.markalar || []).join(", "))}" placeholder="—"></label>
   </div>
   <button class="ana" type="button" id="kuralKaydet">Kuralları kaydet</button>
@@ -1075,6 +1083,8 @@ function ekranSayfasi() {
     <p>Ana ekranda IŞIK simgesiyle görünür ve uygulama gibi tam ekran açılır. Parolan bu telefonda hatırlanır.</p>`);
 }
 $("sayfa2").addEventListener("click", e => {
+  const pb = e.target.closest("#kParca button");
+  if (pb) { pb.classList.toggle("on"); return; }
   const m = e.target.closest("[data-m]");
   if (m) { ({aramalar: aramalarSayfasi, kars: karsSayfasi, gizli: gizliSayfasi, kural: kuralSayfasi, nasil: nasilSayfasi, ekran: ekranSayfasi, parola: () => { sayfaKapat(); gorunum(true); }})[m.dataset.m](); return; }
   const u = e.target.closest("[data-uygula]");
@@ -1087,7 +1097,8 @@ $("sayfa2").addEventListener("click", e => {
   }
   if (e.target.closest("#kuralKaydet")) {
     const sayi = id => { const v = parseInt($(id).value, 10); return isNaN(v) ? 0 : v; };
-    kural = {kmUst: sayi("kKm"), yilAlt: sayi("kYil"), fiyatUst: sayi("kFu"), fiyatAlt: sayi("kFa"), sorunlu: $("kSor").checked,
+    kural = {kmUst: sayi("kKm"), yilAlt: sayi("kYil"), fiyatUst: sayi("kFu"), fiyatAlt: sayi("kFa"), sorunlu: $("kSor").checked, agir: $("kAgir").checked,
+      parcalar: [...document.querySelectorAll("#kParca button.on")].map(b => b.dataset.p),
       markalar: $("kMarka").value.split(",").map(x => sade(x).trim()).filter(Boolean)};
     try { localStorage.setItem("fp_kural", JSON.stringify(kural)); } catch { /* yok say */ }
     sayfaKapat(); ciz(); bildir(kuralSayisi() ? `${kuralSayisi()} kural uygulandı` : "Kural yok"); return;
